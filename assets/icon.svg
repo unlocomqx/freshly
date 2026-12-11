@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e8eef5"/></linearGradient>
+    <linearGradient id="blueFront" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6cb4ff"/><stop offset="1" stop-color="#2f80ed"/></linearGradient>
+    <linearGradient id="leaf" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7ee08a"/><stop offset="1" stop-color="#22a447"/></linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="125%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="14"/>
+      <feOffset dy="12" result="b"/>
+      <feComponentTransfer><feFuncA type="linear" slope="0.22"/></feComponentTransfer>
+      <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#paper)" filter="url(#shadow)"/>
+  <path d="M232 330q0-30 30-30h170q20 0 34 14l40 40h256q30 0 30 30v360q0 30-30 30H262q-30 0-30-30z" fill="#1f6fd6"/>
+  <path d="M640 430C640 360 640 320 650 270" stroke="#22a447" stroke-width="22" stroke-linecap="round" fill="none"/>
+  <path d="M648 300C590 300 540 270 520 200C590 195 640 230 648 300z" fill="url(#leaf)"/>
+  <path d="M652 268C670 200 730 160 810 170C795 245 735 280 652 268z" fill="url(#leaf)"/>
+  <path d="M232 430q0-30 30-30h500q30 0 30 30v290q0 30-30 30H262q-30 0-30-30z" fill="url(#blueFront)"/>
+  <path d="M262 400h500q30 0 30 30v12H232v-12q0-30 30-30z" fill="#fff" opacity=".22"/>
+</svg>
