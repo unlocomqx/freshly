@@ -13,13 +13,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2
       - run: cargo test
       - run: cargo install cargo-bundle --locked
-      - run: cargo bundle --release
-      - name: Zip app
-        run: ditto -c -k --keepParent target/release/bundle/osx/Freshly.app "Freshly-${GITHUB_REF_NAME}-macos-arm64.zip"
+      - name: Build universal app
+        run: |
+          cargo bundle --release --target aarch64-apple-darwin
+          cargo build --release --target x86_64-apple-darwin
+          APP=target/aarch64-apple-darwin/release/bundle/osx/Freshly.app
+          lipo -create \
+            target/aarch64-apple-darwin/release/freshly \
+            target/x86_64-apple-darwin/release/freshly \
+            -output "$APP/Contents/MacOS/freshly"
+          codesign --force --deep --sign - "$APP"
+          ditto -c -k --keepParent "$APP" Freshly-macos.zip
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" Freshly-*.zip --title "$GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" Freshly-macos.zip --title "$GITHUB_REF_NAME" --generate-notes

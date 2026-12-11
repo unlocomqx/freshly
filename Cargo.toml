@@ -20,4 +20,6 @@ tempfile = "3.27.0"
 name = "Freshly"
 identifier = "com.freshly.app"
 short_description = "Folder of symlinks to your newest files"
-osx_minimum_system_version = "13.0"
+
+[package.metadata.bundle.osx]
+minimum_system_version = "13.0"
