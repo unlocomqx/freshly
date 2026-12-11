@@ -31,3 +31,7 @@ Install the background job from the app inside `/Applications`, since the job po
 
 - Grant Freshly **Full Disk Access** (System Settings → Privacy & Security) so the launchd job can read `~/Downloads`, `~/Documents` and `~/Desktop`.
 - `WatchPaths` only notices changes at the top level of each source folder, so the interval stays on as a fallback.
+
+## Releases
+
+Push a `v*` tag (e.g. `git tag v0.1.0 && git push --tags`) to build `Freshly.app` and attach it to a GitHub release. The app is unsigned: on first launch, right-click → Open, or run `xattr -dr com.apple.quarantine /Applications/Freshly.app`.

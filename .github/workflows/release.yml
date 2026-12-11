@@ -1,0 +1,25 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  bundle:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test
+      - run: cargo install cargo-bundle --locked
+      - run: cargo bundle --release
+      - name: Zip app
+        run: ditto -c -k --keepParent target/release/bundle/osx/Freshly.app "Freshly-${GITHUB_REF_NAME}-macos-arm64.zip"
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" Freshly-*.zip --title "$GITHUB_REF_NAME" --generate-notes
