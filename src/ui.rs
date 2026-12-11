@@ -72,6 +72,7 @@ pub(crate) struct Freshly {
     max_depth: Entity<InputState>,
     interval_secs: Entity<InputState>,
     include_hidden: bool,
+    link_sources: bool,
     sort_by: SortBy,
     refresh: Refresh,
     preview: Result<Vec<sync::Planned>, String>,
@@ -164,6 +165,7 @@ impl Freshly {
             max_depth,
             interval_secs,
             include_hidden: cfg.include_hidden,
+            link_sources: cfg.link_sources,
             sort_by: cfg.sort_by,
             refresh: cfg.refresh,
             preview: Ok(vec![]),
@@ -190,6 +192,7 @@ impl Freshly {
             max_depth: num(&self.max_depth) as usize,
             interval_secs: num(&self.interval_secs).max(60) as u32,
             include_hidden: self.include_hidden,
+            link_sources: self.link_sources,
             sort_by: self.sort_by,
             refresh: self.refresh,
         }
@@ -435,6 +438,16 @@ impl Freshly {
                                             .child(format!("Not a folder: {}", missing.join(", "))),
                                     )
                                 }),
+                        )
+                        .child(
+                            Checkbox::new("link-sources")
+                                .small()
+                                .label("Also link each folder itself")
+                                .checked(self.link_sources)
+                                .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                                    this.link_sources = *checked;
+                                    this.schedule_preview(cx);
+                                })),
                         ),
                     cx,
                 ),
@@ -577,9 +590,13 @@ impl Freshly {
                         .py_1p5()
                         .when(ix % 2 == 1, |row| row.bg(theme.list_even))
                         .child(
-                            Icon::new(IconName::FileText)
-                                .small()
-                                .text_color(theme.muted_foreground),
+                            Icon::new(if p.entry.path.is_dir() {
+                                IconName::Folder
+                            } else {
+                                IconName::FileText
+                            })
+                            .small()
+                            .text_color(theme.muted_foreground),
                         )
                         .child(
                             v_flex()

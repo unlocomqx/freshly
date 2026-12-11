@@ -184,6 +184,32 @@ pub fn plan(entries: Vec<Entry>, reserved: &HashSet<String>) -> Vec<Planned> {
     out
 }
 
+fn file_name(p: &Path) -> Option<String> {
+    p.file_name().map(|n| n.to_string_lossy().into_owned())
+}
+
+/// Unique link name for each source dir, avoiding `reserved` names.
+pub fn folder_names(dirs: &[PathBuf], reserved: &HashSet<String>) -> Vec<String> {
+    let mut taken = reserved.clone();
+    dirs.iter()
+        .map(|d| {
+            let base = file_name(d).unwrap_or_else(|| "root".into());
+            let parent = d.parent().and_then(file_name).unwrap_or_default();
+            let mut candidate = base.clone();
+            if taken.contains(&candidate) {
+                candidate = format!("{base} ({parent})");
+            }
+            let mut n = 2;
+            while taken.contains(&candidate) {
+                candidate = format!("{base} ({parent} {n})");
+                n += 1;
+            }
+            taken.insert(candidate.clone());
+            candidate
+        })
+        .collect()
+}
+
 fn real_names(target: &Path) -> HashSet<String> {
     let Ok(rd) = fs::read_dir(target) else {
         return HashSet::new();
@@ -195,8 +221,25 @@ fn real_names(target: &Path) -> HashSet<String> {
 }
 
 /// What `sync` would link, without touching the target folder.
+/// Folder links come first, then the newest files.
 pub fn preview(cfg: &Config) -> Result<Vec<Planned>> {
-    Ok(plan(collect(cfg)?, &real_names(&cfg.target_path())))
+    let mut reserved = real_names(&cfg.target_path());
+    let mut out = Vec::new();
+    if cfg.link_sources {
+        let dirs = cfg.source_dirs();
+        for (name, path) in folder_names(&dirs, &reserved).into_iter().zip(dirs) {
+            let Some(time) = fs::metadata(&path).and_then(|m| m.modified()).ok() else {
+                continue;
+            };
+            reserved.insert(name.clone());
+            out.push(Planned {
+                name,
+                entry: Entry { path, time },
+            });
+        }
+    }
+    out.extend(plan(collect(cfg)?, &reserved));
+    Ok(out)
 }
 
 pub fn sync(cfg: &Config) -> Result<SyncReport> {
@@ -376,6 +419,38 @@ mod tests {
         assert_eq!((r.linked, r.kept, r.removed), (0, 1, 1));
         assert!(!target.join("two.txt").exists());
         assert!(r.errors.is_empty());
+    }
+
+    #[test]
+    fn link_sources_adds_folder_links() {
+        let tmp = TempDir::new().unwrap();
+        touch(tmp.path(), "a/one.txt", 10);
+        touch(tmp.path(), "x/a/a", 20);
+        let mut c = cfg(&tmp, &["a", "x/a"]);
+        c.link_sources = true;
+        let target = c.target_path();
+        assert_eq!(
+            names(&preview(&c).unwrap()),
+            ["a", "a (x)", "one.txt", "a (a)"]
+        );
+
+        let r = sync(&c).unwrap();
+        assert_eq!((r.linked, r.kept, r.removed), (4, 0, 0), "{:?}", r.errors);
+        assert_eq!(
+            fs::read_link(target.join("a")).unwrap(),
+            tmp.path().join("a")
+        );
+        assert_eq!(
+            fs::read_link(target.join("a (x)")).unwrap(),
+            tmp.path().join("x/a")
+        );
+        assert!(target.join("a/one.txt").is_file());
+
+        c.link_sources = false;
+        let r = sync(&c).unwrap();
+        assert_eq!((r.linked, r.kept, r.removed), (1, 1, 3), "{:?}", r.errors);
+        assert!(tmp.path().join("a/one.txt").is_file());
+        assert_eq!(names(&preview(&c).unwrap()), ["one.txt", "a"]);
     }
 
     #[test]
