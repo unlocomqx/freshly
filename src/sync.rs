@@ -87,9 +87,8 @@ pub fn collect(cfg: &Config) -> Result<Vec<Entry>> {
     let exclude = Patterns::new(&cfg.exclude)?;
     let target = cfg.target_path();
     let target_real = fs::canonicalize(&target).unwrap_or_else(|_| target.clone());
-    let cutoff = (cfg.max_age_days > 0).then(|| {
-        SystemTime::now() - Duration::from_secs(u64::from(cfg.max_age_days) * 86_400)
-    });
+    let cutoff = (cfg.max_age_days > 0)
+        .then(|| SystemTime::now() - Duration::from_secs(u64::from(cfg.max_age_days) * 86_400));
 
     let mut seen = HashSet::new();
     let mut out = Vec::new();
@@ -204,8 +203,10 @@ pub fn sync(cfg: &Config) -> Result<SyncReport> {
     let target = cfg.target_path();
     fs::create_dir_all(&target).with_context(|| format!("creating {}", target.display()))?;
     let planned = preview(cfg)?;
-    let mut wanted: HashMap<&str, &Entry> =
-        planned.iter().map(|p| (p.name.as_str(), &p.entry)).collect();
+    let mut wanted: HashMap<&str, &Entry> = planned
+        .iter()
+        .map(|p| (p.name.as_str(), &p.entry))
+        .collect();
 
     let mut report = SyncReport::default();
     for item in fs::read_dir(&target)?.flatten() {

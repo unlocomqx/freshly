@@ -87,8 +87,8 @@ impl Config {
         if !path.exists() {
             return Ok(Self::default());
         }
-        let text = std::fs::read_to_string(path)
-            .with_context(|| format!("reading {}", path.display()))?;
+        let text =
+            std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
         toml::from_str(&text).with_context(|| format!("parsing {}", path.display()))
     }
 
@@ -108,7 +108,12 @@ impl Config {
     /// Source entries expanded (`~` and globs) into existing directories.
     pub fn source_dirs(&self) -> Vec<PathBuf> {
         let mut out = Vec::new();
-        for s in self.sources.iter().map(|s| s.trim()).filter(|s| !s.is_empty()) {
+        for s in self
+            .sources
+            .iter()
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+        {
             let path = expand(s);
             let text = path.to_string_lossy();
             if text.contains(['*', '?', '[']) {
