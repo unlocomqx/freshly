@@ -17,6 +17,44 @@ use std::time::Duration;
 pub(crate) const WIDTH: f32 = 1040.;
 pub(crate) const HEIGHT: f32 = 760.;
 
+const SECTIONS: [&str; 4] = ["Folders", "Filters", "Limits", "Schedule"];
+
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+struct UiState {
+    #[serde(default)]
+    collapsed: Vec<String>,
+}
+
+fn ui_state_path() -> std::path::PathBuf {
+    crate::config::config_path().with_file_name("ui.toml")
+}
+
+fn load_collapsed() -> [bool; 4] {
+    let state: UiState = std::fs::read_to_string(ui_state_path())
+        .ok()
+        .and_then(|t| toml::from_str(&t).ok())
+        .unwrap_or_default();
+    SECTIONS.map(|name| state.collapsed.iter().any(|c| c == name))
+}
+
+fn save_collapsed(collapsed: &[bool; 4]) {
+    let state = UiState {
+        collapsed: SECTIONS
+            .iter()
+            .zip(collapsed)
+            .filter(|(_, c)| **c)
+            .map(|(name, _)| name.to_string())
+            .collect(),
+    };
+    let path = ui_state_path();
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if let Ok(text) = toml::to_string(&state) {
+        let _ = std::fs::write(path, text);
+    }
+}
+
 struct Status {
     text: String,
     error: bool,
@@ -38,6 +76,7 @@ pub(crate) struct Freshly {
     status: Option<Status>,
     installed: bool,
     syncing: bool,
+    collapsed: [bool; 4],
     preview_task: Task<()>,
     _subscriptions: Vec<Subscription>,
 }
@@ -134,6 +173,7 @@ impl Freshly {
             status,
             installed: launchd::is_installed(),
             syncing: false,
+            collapsed: load_collapsed(),
             preview_task: Task::ready(()),
             _subscriptions: subs,
         };
@@ -315,26 +355,43 @@ fn hint(text: &'static str, cx: &App) -> Div {
         .child(text)
 }
 
-fn section(title: &'static str, icon: IconName, cx: &App) -> Div {
-    let theme = cx.theme();
-    v_flex()
-        .gap_3()
-        .p_4()
-        .rounded_lg()
-        .border_1()
-        .border_color(theme.border)
-        .bg(theme.background)
-        .child(
-            h_flex()
-                .gap_2()
-                .text_sm()
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(Icon::new(icon).small().text_color(theme.muted_foreground))
-                .child(title),
-        )
-}
-
 impl Freshly {
+    fn section(&self, ix: usize, icon: IconName, body: Div, cx: &mut Context<Self>) -> Div {
+        let theme = cx.theme();
+        let collapsed = self.collapsed[ix];
+        v_flex()
+            .rounded_lg()
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.background)
+            .child(
+                h_flex()
+                    .id(("section", ix))
+                    .gap_2()
+                    .p_4()
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .cursor_pointer()
+                    .child(Icon::new(icon).small().text_color(theme.muted_foreground))
+                    .child(div().flex_1().child(SECTIONS[ix]))
+                    .child(
+                        Icon::new(if collapsed {
+                            IconName::ChevronRight
+                        } else {
+                            IconName::ChevronDown
+                        })
+                        .small()
+                        .text_color(theme.muted_foreground),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.collapsed[ix] = !this.collapsed[ix];
+                        save_collapsed(&this.collapsed);
+                        cx.notify();
+                    })),
+            )
+            .when(!collapsed, |el| el.child(body.gap_3().px_4().pb_4()))
+    }
+
     fn render_settings(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let sort_ix = match self.sort_by {
             SortBy::Modified => 0,
@@ -348,122 +405,142 @@ impl Freshly {
             .p_4()
             .gap_4()
             .child(
-                section("Folders", IconName::FolderOpen, cx)
-                    .child(field("Link files into", cx).child(Input::new(&self.target).small()))
-                    .child(
-                        field("Watch these folders", cx)
-                            .child(Textarea::new(&self.sources))
-                            .child(
-                                h_flex()
-                                    .justify_between()
-                                    .child(hint(
-                                        "One per line. Globs like ~/code/*/exports work.",
-                                        cx,
-                                    ))
-                                    .child(
-                                        Button::new("add-folder")
-                                            .xsmall()
-                                            .ghost()
-                                            .icon(IconName::Plus)
-                                            .label("Add folder")
-                                            .on_click(cx.listener(|this, _, window, cx| {
-                                                this.add_folders(window, cx)
-                                            })),
-                                    ),
-                            ),
-                    ),
+                self.section(
+                    0,
+                    IconName::FolderOpen,
+                    v_flex()
+                        .child(field("Link files into", cx).child(Input::new(&self.target).small()))
+                        .child(
+                            field("Watch these folders", cx)
+                                .child(Textarea::new(&self.sources))
+                                .child(
+                                    h_flex()
+                                        .justify_between()
+                                        .child(hint(
+                                            "One per line. Globs like ~/code/*/exports work.",
+                                            cx,
+                                        ))
+                                        .child(
+                                            Button::new("add-folder")
+                                                .xsmall()
+                                                .ghost()
+                                                .icon(IconName::Plus)
+                                                .label("Add folder")
+                                                .on_click(cx.listener(|this, _, window, cx| {
+                                                    this.add_folders(window, cx)
+                                                })),
+                                        ),
+                                ),
+                        ),
+                    cx,
+                ),
             )
             .child(
-                section("Filters", IconName::Search, cx)
-                    .child(field("Include only", cx).child(Textarea::new(&self.include)))
-                    .child(field("Exclude", cx).child(Textarea::new(&self.exclude)))
-                    .child(hint(
-                        "Patterns with / match the full path, others match the file name.",
-                        cx,
-                    ))
-                    .child(
-                        Checkbox::new("hidden")
-                            .small()
-                            .label("Include hidden files")
-                            .checked(self.include_hidden)
-                            .on_click(cx.listener(|this, checked: &bool, _, cx| {
-                                this.include_hidden = *checked;
-                                this.schedule_preview(cx);
-                            })),
-                    ),
-            )
-            .child(
-                section("Limits", IconName::File, cx)
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .child(
-                                field("Max files", cx)
-                                    .flex_1()
-                                    .child(Input::new(&self.max_files).small()),
-                            )
-                            .child(
-                                field("Max age (days)", cx)
-                                    .flex_1()
-                                    .child(Input::new(&self.max_age_days).small()),
-                            )
-                            .child(
-                                field("Folder depth", cx)
-                                    .flex_1()
-                                    .child(Input::new(&self.max_depth).small()),
-                            ),
-                    )
-                    .child(hint("0 means no limit.", cx))
-                    .child(
-                        field("Newest by", cx).child(
-                            RadioGroup::horizontal("sort")
-                                .selected_index(Some(sort_ix))
-                                .children([
-                                    Radio::new("modified").label("Date modified"),
-                                    Radio::new("created").label("Date created"),
-                                ])
-                                .on_click(cx.listener(|this, ix: &usize, _, cx| {
-                                    this.sort_by = if *ix == 0 {
-                                        SortBy::Modified
-                                    } else {
-                                        SortBy::Created
-                                    };
+                self.section(
+                    1,
+                    IconName::Search,
+                    v_flex()
+                        .child(field("Include only", cx).child(Textarea::new(&self.include)))
+                        .child(field("Exclude", cx).child(Textarea::new(&self.exclude)))
+                        .child(hint(
+                            "Patterns with / match the full path, others match the file name.",
+                            cx,
+                        ))
+                        .child(
+                            Checkbox::new("hidden")
+                                .small()
+                                .label("Include hidden files")
+                                .checked(self.include_hidden)
+                                .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                                    this.include_hidden = *checked;
                                     this.schedule_preview(cx);
                                 })),
                         ),
-                    ),
+                    cx,
+                ),
             )
             .child(
-                section("Schedule", IconName::RefreshCw, cx)
-                    .child(
-                        RadioGroup::vertical("refresh")
-                            .selected_index(Some(refresh_ix))
-                            .children([
-                                Radio::new("interval").label("On a timer"),
-                                Radio::new("watch")
-                                    .label("When top-level files change, plus the timer"),
-                            ])
-                            .on_click(cx.listener(|this, ix: &usize, _, cx| {
-                                this.refresh = if *ix == 0 {
-                                    Refresh::Interval
-                                } else {
-                                    Refresh::Watch
-                                };
-                                cx.notify();
-                            })),
-                    )
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .text_sm()
-                            .child("Every")
-                            .child(
-                                div()
-                                    .w(px(72.))
-                                    .child(Input::new(&self.interval_secs).small()),
-                            )
-                            .child("seconds"),
-                    ),
+                self.section(
+                    2,
+                    IconName::File,
+                    v_flex()
+                        .child(
+                            h_flex()
+                                .gap_2()
+                                .child(
+                                    field("Max files", cx)
+                                        .flex_1()
+                                        .child(Input::new(&self.max_files).small()),
+                                )
+                                .child(
+                                    field("Max age (days)", cx)
+                                        .flex_1()
+                                        .child(Input::new(&self.max_age_days).small()),
+                                )
+                                .child(
+                                    field("Folder depth", cx)
+                                        .flex_1()
+                                        .child(Input::new(&self.max_depth).small()),
+                                ),
+                        )
+                        .child(hint("0 means no limit.", cx))
+                        .child(
+                            field("Newest by", cx).child(
+                                RadioGroup::horizontal("sort")
+                                    .selected_index(Some(sort_ix))
+                                    .children([
+                                        Radio::new("modified").label("Date modified"),
+                                        Radio::new("created").label("Date created"),
+                                    ])
+                                    .on_click(cx.listener(|this, ix: &usize, _, cx| {
+                                        this.sort_by = if *ix == 0 {
+                                            SortBy::Modified
+                                        } else {
+                                            SortBy::Created
+                                        };
+                                        this.schedule_preview(cx);
+                                    })),
+                            ),
+                        ),
+                    cx,
+                ),
+            )
+            .child(
+                self.section(
+                    3,
+                    IconName::RefreshCw,
+                    v_flex()
+                        .child(
+                            RadioGroup::vertical("refresh")
+                                .selected_index(Some(refresh_ix))
+                                .children([
+                                    Radio::new("interval").label("On a timer"),
+                                    Radio::new("watch")
+                                        .label("When top-level files change, plus the timer"),
+                                ])
+                                .on_click(cx.listener(|this, ix: &usize, _, cx| {
+                                    this.refresh = if *ix == 0 {
+                                        Refresh::Interval
+                                    } else {
+                                        Refresh::Watch
+                                    };
+                                    cx.notify();
+                                })),
+                        )
+                        .child(
+                            h_flex()
+                                .gap_2()
+                                .text_sm()
+                                .child("Every")
+                                .child(
+                                    div()
+                                        .w(px(72.))
+                                        .child(Input::new(&self.interval_secs).small()),
+                                )
+                                .child("seconds"),
+                        ),
+                    cx,
+                ),
             )
     }
 
