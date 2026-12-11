@@ -1,0 +1,23 @@
+[package]
+name = "freshly"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1.0.105"
+dirs = "7.0.0"
+glob = "0.3.4"
+globset = "0.4.22"
+gpui-kit = "0.13"
+serde = { version = "1.0.230", features = ["derive"] }
+toml = "1.2.3"
+walkdir = "3.1.0"
+
+[dev-dependencies]
+tempfile = "3.27.0"
+
+[package.metadata.bundle]
+name = "Freshly"
+identifier = "com.freshly.app"
+short_description = "Folder of symlinks to your newest files"
+osx_minimum_system_version = "13.0"
