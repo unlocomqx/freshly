@@ -12,8 +12,8 @@ This installs `Freshly.app` to `/Applications` (or `~/Applications`) and opens i
 
 ### Manual install
 
-1. Download `Freshly-macos.zip` from the [latest release](https://github.com/unlocomqx/freshly/releases/latest) and move `Freshly.app` to `/Applications`.
-2. The app isn't notarized, so macOS blocks the first launch. Either run `xattr -dr com.apple.quarantine /Applications/Freshly.app`, or try to open it, then go to System Settings → Privacy & Security and click **Open Anyway**.
+1. Download [Freshly.dmg](https://github.com/unlocomqx/freshly/releases/latest/download/Freshly.dmg), open it and drag Freshly to Applications.
+2. The app isn't notarized, so macOS blocks the first launch. Try to open it, then go to System Settings → Privacy & Security and click **Open Anyway**. Or run `xattr -dr com.apple.quarantine /Applications/Freshly.app`.
 
 ### First setup
 
@@ -59,4 +59,4 @@ Install the background job from the app inside `/Applications`, since the job po
 
 ## Releasing
 
-Bump `version` in `Cargo.toml`, then push a `v*` tag (e.g. `git tag v0.1.0 && git push --tags`). The release workflow builds a universal, ad-hoc signed `Freshly.app` and attaches `Freshly-macos.zip` to a GitHub release, which the install script picks up.
+Bump `version` in `Cargo.toml`, then push a `v*` tag (e.g. `git tag v0.1.0 && git push --tags`). The release workflow builds a universal, ad-hoc signed `Freshly.app` and attaches `Freshly.dmg` (manual install) and `Freshly-macos.zip` (install script) to a GitHub release.

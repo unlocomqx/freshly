@@ -20,7 +20,7 @@ jobs:
       - run: cargo install cargo-bundle --locked
       - name: Build universal app
         run: |
-          cargo bundle --release --target aarch64-apple-darwin
+          cargo bundle --release --format osx --target aarch64-apple-darwin
           cargo build --release --target x86_64-apple-darwin
           APP=target/aarch64-apple-darwin/release/bundle/osx/Freshly.app
           lipo -create \
@@ -29,7 +29,11 @@ jobs:
             -output "$APP/Contents/MacOS/freshly"
           codesign --force --deep --sign - "$APP"
           ditto -c -k --keepParent "$APP" Freshly-macos.zip
+          mkdir dmg
+          cp -R "$APP" dmg/
+          ln -s /Applications dmg/Applications
+          hdiutil create -volname Freshly -srcfolder dmg -fs HFS+ -format UDZO -ov Freshly.dmg
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" Freshly-macos.zip --title "$GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" Freshly.dmg Freshly-macos.zip --title "$GITHUB_REF_NAME" --generate-notes
