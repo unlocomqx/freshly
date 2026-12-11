@@ -37,3 +37,4 @@ icon = [
 
 [package.metadata.bundle.osx]
 minimum_system_version = "13.0"
+info_plist_exts = ["assets/Info.plist.ext"]

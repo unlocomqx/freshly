@@ -1,4 +1,5 @@
 mod config;
+mod finder;
 mod launchd;
 #[cfg(feature = "screenshot")]
 mod screenshot;

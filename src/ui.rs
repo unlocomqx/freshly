@@ -1,5 +1,5 @@
 use crate::config::{Config, Refresh, SortBy};
-use crate::{launchd, sync};
+use crate::{finder, launchd, sync};
 use gpui_kit::component::{
     ActiveTheme as _, Icon, IconName, Sizable as _,
     button::{Button, ButtonVariants as _},
@@ -254,8 +254,23 @@ impl Freshly {
         .detach();
     }
 
+    /// Creates a missing target folder and has Finder sort it by date.
+    fn prepare_target(&self, cfg: &Config, cx: &mut Context<Self>) {
+        let target = cfg.target_path();
+        if target.exists() || std::fs::create_dir_all(&target).is_err() {
+            return;
+        }
+        cx.background_spawn(async move {
+            if let Err(err) = finder::sort_by_date(&target) {
+                eprintln!("finder sort: {err:#}");
+            }
+        })
+        .detach();
+    }
+
     fn save(&mut self, cx: &mut Context<Self>) {
         let cfg = self.config(cx);
+        self.prepare_target(&cfg, cx);
         let result = cfg.save().and_then(|()| {
             if self.installed {
                 launchd::install(&cfg)?;
@@ -273,6 +288,7 @@ impl Freshly {
             launchd::uninstall()
         } else {
             let cfg = self.config(cx);
+            self.prepare_target(&cfg, cx);
             cfg.save().and_then(|()| launchd::install(&cfg))
         };
         self.installed = launchd::is_installed();
