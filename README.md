@@ -1,4 +1,6 @@
-# Freshly
+<p align="center"><img src="assets/icons/128x128@2x.png" width="128" height="128" alt="Freshly icon"></p>
+
+<h1 align="center">Freshly</h1>
 
 macOS app that keeps a folder (default `~/Recent`) filled with symlinks to the newest files from several source folders, filtered by path patterns. Works in every Open/Save dialog, unlike Smart Folders.
 
