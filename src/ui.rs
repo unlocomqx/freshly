@@ -474,7 +474,7 @@ impl Freshly {
                                             Button::new("open-target")
                                                 .xsmall()
                                                 .ghost()
-                                                .icon(IconName::FolderOpen)
+                                                .icon(IconName::ExternalLink)
                                                 .tooltip("Open in Finder")
                                                 .on_click(cx.listener(|this, _, _, cx| {
                                                     this.open_target(cx)
