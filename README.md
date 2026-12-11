@@ -2,6 +2,11 @@
 
 macOS app that keeps a folder (default `~/Recent`) filled with symlinks to the newest files from several source folders, filtered by path patterns. Works in every Open/Save dialog, unlike Smart Folders.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
+  <img alt="Freshly settings window with a live preview of the newest files" src="docs/screenshot.png">
+</picture>
+
 ## Install
 
 ```sh
@@ -56,6 +61,12 @@ cp -R target/release/bundle/osx/Freshly.app /Applications/
 ```
 
 Install the background job from the app inside `/Applications`, since the job points at the running binary's path.
+
+Regenerate the README screenshots (rendered off-screen with demo files):
+
+```sh
+cargo run --features screenshot -- screenshot
+```
 
 ## Releasing
 

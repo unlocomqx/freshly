@@ -1,5 +1,7 @@
 mod config;
 mod launchd;
+#[cfg(feature = "screenshot")]
+mod screenshot;
 mod sync;
 mod ui;
 
@@ -10,6 +12,8 @@ fn main() -> anyhow::Result<()> {
         Some("sync") => run_sync(),
         Some("install") => launchd::install(&Config::load()?),
         Some("uninstall") => launchd::uninstall(),
+        #[cfg(feature = "screenshot")]
+        Some("screenshot") => screenshot::run(std::path::Path::new("docs")),
         Some(other) => anyhow::bail!("unknown command: {other} (use sync, install, uninstall)"),
         None => {
             ui::run();
