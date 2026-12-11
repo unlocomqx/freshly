@@ -1,7 +1,7 @@
 use crate::config::{Config, Refresh, SortBy};
 use crate::{launchd, sync};
 use gpui_kit::component::{
-    ActiveTheme as _, Sizable as _,
+    ActiveTheme as _, Icon, IconName, Sizable as _,
     button::{Button, ButtonVariants as _},
     checkbox::Checkbox,
     h_flex,
@@ -14,12 +14,15 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::time::Duration;
 
+pub(crate) const WIDTH: f32 = 1040.;
+pub(crate) const HEIGHT: f32 = 760.;
+
 struct Status {
     text: String,
     error: bool,
 }
 
-struct Freshly {
+pub(crate) struct Freshly {
     target: Entity<InputState>,
     sources: Entity<TextareaState>,
     include: Entity<TextareaState>,
@@ -34,6 +37,7 @@ struct Freshly {
     preview: Result<Vec<sync::Planned>, String>,
     status: Option<Status>,
     installed: bool,
+    syncing: bool,
     preview_task: Task<()>,
     _subscriptions: Vec<Subscription>,
 }
@@ -51,7 +55,7 @@ fn split_lines(s: &str) -> Vec<String> {
 }
 
 impl Freshly {
-    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let (cfg, status) = match Config::load() {
             Ok(cfg) => (cfg, None),
             Err(err) => (
@@ -66,17 +70,25 @@ impl Freshly {
         let input = |value: String, window: &mut Window, cx: &mut Context<Self>| {
             cx.new(|cx| InputState::new(window, cx).default_value(value))
         };
-        let area = |value: String, placeholder: &'static str, window: &mut Window, cx: &mut Context<Self>| {
+        let area = |value: String,
+                    placeholder: &'static str,
+                    window: &mut Window,
+                    cx: &mut Context<Self>| {
             cx.new(|cx| {
                 TextareaState::new(window, cx)
-                    .rows(4)
+                    .auto_grow(2, 6)
                     .placeholder(placeholder)
                     .default_value(value)
             })
         };
 
         let target = input(cfg.target.clone(), window, cx);
-        let sources = area(lines(&cfg.sources), "~/Downloads\n~/code/*/exports", window, cx);
+        let sources = area(
+            lines(&cfg.sources),
+            "~/Downloads\n~/code/*/exports",
+            window,
+            cx,
+        );
         let include = area(lines(&cfg.include), "Empty = everything\n*.pdf", window, cx);
         let exclude = area(lines(&cfg.exclude), "**/node_modules/**\n*.tmp", window, cx);
         let max_files = input(cfg.max_files.to_string(), window, cx);
@@ -85,7 +97,13 @@ impl Freshly {
         let interval_secs = input(cfg.interval_secs.to_string(), window, cx);
 
         let mut subs = Vec::new();
-        for state in [&target, &max_files, &max_age_days, &max_depth, &interval_secs] {
+        for state in [
+            &target,
+            &max_files,
+            &max_age_days,
+            &max_depth,
+            &interval_secs,
+        ] {
             subs.push(cx.subscribe(state, |this, _, ev: &InputEvent, cx| {
                 if matches!(ev, InputEvent::Change) {
                     this.schedule_preview(cx);
@@ -115,6 +133,7 @@ impl Freshly {
             preview: Ok(vec![]),
             status,
             installed: launchd::is_installed(),
+            syncing: false,
             preview_task: Task::ready(()),
             _subscriptions: subs,
         };
@@ -165,22 +184,31 @@ impl Freshly {
 
     fn run_sync(&mut self, cx: &mut Context<Self>) {
         let cfg = self.config(cx);
-        self.set_status("Syncing…", false, cx);
+        self.syncing = true;
+        cx.notify();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = cx.background_spawn(async move { sync::sync(&cfg) }).await;
-            let _ = this.update(cx, |this, cx| match result {
-                Ok(r) => {
-                    let mut text = format!(
-                        "Synced: {} linked, {} kept, {} removed",
-                        r.linked, r.kept, r.removed
-                    );
-                    if let Some(first) = r.errors.first() {
-                        text.push_str(&format!(" · {} errors (first: {first})", r.errors.len()));
+            let _ = this.update(cx, |this, cx| {
+                this.syncing = false;
+                match result {
+                    Ok(r) => {
+                        let mut text = format!(
+                            "Synced {} files: {} new, {} removed",
+                            r.linked + r.kept,
+                            r.linked,
+                            r.removed
+                        );
+                        if let Some(first) = r.errors.first() {
+                            text.push_str(&format!(
+                                " · {} errors (first: {first})",
+                                r.errors.len()
+                            ));
+                        }
+                        this.set_status(text, !r.errors.is_empty(), cx);
+                        this.schedule_preview(cx);
                     }
-                    this.set_status(text, !r.errors.is_empty(), cx);
-                    this.schedule_preview(cx);
+                    Err(err) => this.set_status(format!("{err:#}"), true, cx),
                 }
-                Err(err) => this.set_status(format!("{err:#}"), true, cx),
             });
         })
         .detach();
@@ -223,7 +251,9 @@ impl Freshly {
             prompt: Some("Add".into()),
         });
         cx.spawn_in(window, async move |this, cx| {
-            let Ok(Ok(Some(paths))) = rx.await else { return };
+            let Ok(Ok(Some(paths))) = rx.await else {
+                return;
+            };
             let _ = this.update_in(cx, |this, window, cx| {
                 let home = crate::config::home();
                 let mut current = split_lines(&this.sources.read(cx).value());
@@ -245,216 +275,452 @@ impl Freshly {
     }
 }
 
-fn field(label: &'static str, cx: &App) -> Div {
-    v_flex().gap_1().child(
-        div()
-            .text_sm()
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(cx.theme().muted_foreground)
-            .child(label),
-    )
+fn tilde(path: &std::path::Path) -> String {
+    match path.strip_prefix(crate::config::home()) {
+        Ok(rest) if rest.as_os_str().is_empty() => "~".into(),
+        Ok(rest) => format!("~/{}", rest.display()),
+        Err(_) => path.display().to_string(),
+    }
 }
 
-impl Render for Freshly {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+fn ago(time: std::time::SystemTime) -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(time)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    match secs {
+        0..60 => "just now".into(),
+        60..3_600 => format!("{}m ago", secs / 60),
+        3_600..86_400 => format!("{}h ago", secs / 3_600),
+        _ => format!("{}d ago", secs / 86_400),
+    }
+}
+
+fn label(text: impl Into<SharedString>, cx: &App) -> Div {
+    div()
+        .text_xs()
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(cx.theme().muted_foreground)
+        .child(text.into())
+}
+
+fn field(text: &'static str, cx: &App) -> Div {
+    v_flex().gap_1p5().child(label(text, cx))
+}
+
+fn hint(text: &'static str, cx: &App) -> Div {
+    div()
+        .text_xs()
+        .text_color(cx.theme().muted_foreground)
+        .child(text)
+}
+
+fn section(title: &'static str, icon: IconName, cx: &App) -> Div {
+    let theme = cx.theme();
+    v_flex()
+        .gap_3()
+        .p_4()
+        .rounded_lg()
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.background)
+        .child(
+            h_flex()
+                .gap_2()
+                .text_sm()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(Icon::new(icon).small().text_color(theme.muted_foreground))
+                .child(title),
+        )
+}
+
+impl Freshly {
+    fn render_settings(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let sort_ix = match self.sort_by {
+            SortBy::Modified => 0,
+            SortBy::Created => 1,
+        };
+        let refresh_ix = match self.refresh {
+            Refresh::Interval => 0,
+            Refresh::Watch => 1,
+        };
+        v_flex()
+            .p_4()
+            .gap_4()
+            .child(
+                section("Folders", IconName::FolderOpen, cx)
+                    .child(field("Link files into", cx).child(Input::new(&self.target).small()))
+                    .child(
+                        field("Watch these folders", cx)
+                            .child(Textarea::new(&self.sources))
+                            .child(
+                                h_flex()
+                                    .justify_between()
+                                    .child(hint(
+                                        "One per line. Globs like ~/code/*/exports work.",
+                                        cx,
+                                    ))
+                                    .child(
+                                        Button::new("add-folder")
+                                            .xsmall()
+                                            .ghost()
+                                            .icon(IconName::Plus)
+                                            .label("Add folder")
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.add_folders(window, cx)
+                                            })),
+                                    ),
+                            ),
+                    ),
+            )
+            .child(
+                section("Filters", IconName::Search, cx)
+                    .child(field("Include only", cx).child(Textarea::new(&self.include)))
+                    .child(field("Exclude", cx).child(Textarea::new(&self.exclude)))
+                    .child(hint(
+                        "Patterns with / match the full path, others match the file name.",
+                        cx,
+                    ))
+                    .child(
+                        Checkbox::new("hidden")
+                            .small()
+                            .label("Include hidden files")
+                            .checked(self.include_hidden)
+                            .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                                this.include_hidden = *checked;
+                                this.schedule_preview(cx);
+                            })),
+                    ),
+            )
+            .child(
+                section("Limits", IconName::File, cx)
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .child(
+                                field("Max files", cx)
+                                    .flex_1()
+                                    .child(Input::new(&self.max_files).small()),
+                            )
+                            .child(
+                                field("Max age (days)", cx)
+                                    .flex_1()
+                                    .child(Input::new(&self.max_age_days).small()),
+                            )
+                            .child(
+                                field("Folder depth", cx)
+                                    .flex_1()
+                                    .child(Input::new(&self.max_depth).small()),
+                            ),
+                    )
+                    .child(hint("0 means no limit.", cx))
+                    .child(
+                        field("Newest by", cx).child(
+                            RadioGroup::horizontal("sort")
+                                .selected_index(Some(sort_ix))
+                                .children([
+                                    Radio::new("modified").label("Date modified"),
+                                    Radio::new("created").label("Date created"),
+                                ])
+                                .on_click(cx.listener(|this, ix: &usize, _, cx| {
+                                    this.sort_by = if *ix == 0 {
+                                        SortBy::Modified
+                                    } else {
+                                        SortBy::Created
+                                    };
+                                    this.schedule_preview(cx);
+                                })),
+                        ),
+                    ),
+            )
+            .child(
+                section("Schedule", IconName::RefreshCw, cx)
+                    .child(
+                        RadioGroup::vertical("refresh")
+                            .selected_index(Some(refresh_ix))
+                            .children([
+                                Radio::new("interval").label("On a timer"),
+                                Radio::new("watch")
+                                    .label("When top-level files change, plus the timer"),
+                            ])
+                            .on_click(cx.listener(|this, ix: &usize, _, cx| {
+                                this.refresh = if *ix == 0 {
+                                    Refresh::Interval
+                                } else {
+                                    Refresh::Watch
+                                };
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .text_sm()
+                            .child("Every")
+                            .child(
+                                div()
+                                    .w(px(72.))
+                                    .child(Input::new(&self.interval_secs).small()),
+                            )
+                            .child("seconds"),
+                    ),
+            )
+    }
+
+    fn render_preview(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
-        let preview: AnyElement = match &self.preview {
-            Err(err) => div().text_color(theme.danger).child(err.clone()).into_any_element(),
-            Ok(items) if items.is_empty() => div()
-                .text_color(theme.muted_foreground)
-                .child("No matching files")
-                .into_any_element(),
+        let empty = |icon: IconName, text: String, color: Hsla| {
+            v_flex()
+                .size_full()
+                .items_center()
+                .justify_center()
+                .gap_2()
+                .text_sm()
+                .text_color(color)
+                .child(Icon::new(icon).large())
+                .child(text)
+                .into_any_element()
+        };
+        let body = match &self.preview {
+            Err(err) => empty(IconName::CircleAlert, err.clone(), theme.danger),
+            Ok(items) if items.is_empty() => empty(
+                IconName::Folder,
+                "No files match these settings".into(),
+                theme.muted_foreground,
+            ),
             Ok(items) => v_flex()
-                .children(items.iter().map(|p| {
+                .children(items.iter().enumerate().map(|(ix, p)| {
                     h_flex()
-                        .gap_2()
-                        .text_sm()
-                        .child(div().flex_none().child(p.name.clone()))
+                        .gap_3()
+                        .px_3()
+                        .py_1p5()
+                        .when(ix % 2 == 1, |row| row.bg(theme.list_even))
                         .child(
-                            div()
+                            Icon::new(IconName::FileText)
+                                .small()
+                                .text_color(theme.muted_foreground),
+                        )
+                        .child(
+                            v_flex()
                                 .flex_1()
                                 .min_w_0()
-                                .truncate()
-                                .text_color(theme.muted_foreground)
+                                .child(div().text_sm().truncate().child(p.name.clone()))
                                 .child(
-                                    p.entry
-                                        .path
-                                        .parent()
-                                        .map(|d| d.display().to_string())
-                                        .unwrap_or_default(),
+                                    div()
+                                        .text_xs()
+                                        .truncate()
+                                        .text_color(theme.muted_foreground)
+                                        .child(
+                                            p.entry.path.parent().map(tilde).unwrap_or_default(),
+                                        ),
                                 ),
+                        )
+                        .child(
+                            div()
+                                .flex_none()
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child(ago(p.entry.time)),
                         )
                 }))
                 .into_any_element(),
         };
-
         let count = self.preview.as_ref().map(|v| v.len()).unwrap_or(0);
-        let status = self.status.as_ref().map(|s| {
-            div()
-                .text_sm()
-                .text_color(if s.error { theme.danger } else { theme.success })
-                .child(s.text.clone())
-        });
-
-        let settings = v_flex()
-            .w(px(380.))
-            .flex_none()
+        v_flex()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .p_4()
+            .pl_0()
             .gap_3()
-            .child(field("Target folder", cx).child(Input::new(&self.target).small()))
-            .child(
-                field("Source folders (one per line, globs allowed)", cx)
-                    .child(Textarea::new(&self.sources))
-                    .child(
-                        Button::new("add-folder")
-                            .small()
-                            .ghost()
-                            .label("Add folder…")
-                            .on_click(cx.listener(|this, _, window, cx| this.add_folders(window, cx))),
-                    ),
-            )
-            .child(field("Include patterns", cx).child(Textarea::new(&self.include)))
-            .child(field("Exclude patterns", cx).child(Textarea::new(&self.exclude)))
             .child(
                 h_flex()
                     .gap_2()
-                    .child(field("Max files", cx).flex_1().child(Input::new(&self.max_files).small()))
-                    .child(field("Max age (days)", cx).flex_1().child(Input::new(&self.max_age_days).small()))
-                    .child(field("Max depth", cx).flex_1().child(Input::new(&self.max_depth).small())),
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("Preview"),
+                    )
+                    .child(
+                        div()
+                            .px_2()
+                            .rounded_full()
+                            .bg(theme.secondary)
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(format!("{count} files")),
+                    ),
             )
             .child(
                 div()
+                    .flex_1()
+                    .min_h_0()
+                    .rounded_lg()
+                    .border_1()
+                    .border_color(theme.border)
+                    .overflow_hidden()
+                    .child(div().size_full().overflow_y_scrollbar().child(body)),
+            )
+    }
+}
+
+impl Render for Freshly {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let target = self.target.read(cx).value().trim().to_string();
+        let (dot, job) = if self.installed {
+            (theme.success, "Background job on")
+        } else {
+            (theme.muted_foreground, "Background job off")
+        };
+
+        let header = h_flex()
+            .justify_between()
+            .px_5()
+            .py_4()
+            .border_b_1()
+            .border_color(theme.border)
+            .child(
+                v_flex()
+                    .child(
+                        div()
+                            .text_lg()
+                            .font_weight(FontWeight::BOLD)
+                            .child("Freshly"),
+                    )
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(theme.muted_foreground)
+                            .child(format!("Your newest files, linked in {target}")),
+                    ),
+            )
+            .child(
+                h_flex()
+                    .gap_2()
+                    .px_3()
+                    .py_1()
+                    .rounded_full()
+                    .border_1()
+                    .border_color(theme.border)
                     .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .child("0 = no limit. Patterns with / match the full path; others match the file name."),
-            )
-            .child(
-                field("Sort by", cx).child(
-                    RadioGroup::horizontal("sort")
-                        .selected_index(Some(match self.sort_by {
-                            SortBy::Modified => 0,
-                            SortBy::Created => 1,
-                        }))
-                        .children([Radio::new("modified").label("Modified"), Radio::new("created").label("Created")])
-                        .on_click(cx.listener(|this, ix: &usize, _, cx| {
-                            this.sort_by = if *ix == 0 { SortBy::Modified } else { SortBy::Created };
-                            this.schedule_preview(cx);
-                        })),
-                ),
-            )
-            .child(
-                field("Refresh", cx).child(
-                    h_flex()
-                        .gap_3()
-                        .child(
-                            RadioGroup::horizontal("refresh")
-                                .selected_index(Some(match self.refresh {
-                                    Refresh::Interval => 0,
-                                    Refresh::Watch => 1,
-                                }))
-                                .children([
-                                    Radio::new("interval").label("Interval"),
-                                    Radio::new("watch").label("Watch + interval"),
-                                ])
-                                .on_click(cx.listener(|this, ix: &usize, _, cx| {
-                                    this.refresh = if *ix == 0 { Refresh::Interval } else { Refresh::Watch };
-                                    cx.notify();
-                                })),
-                        )
-                        .child(div().w(px(80.)).child(Input::new(&self.interval_secs).small()))
-                        .child(div().text_sm().child("sec")),
-                ),
-            )
-            .child(
-                Checkbox::new("hidden")
-                    .label("Include hidden files")
-                    .checked(self.include_hidden)
-                    .on_click(cx.listener(|this, checked: &bool, _, cx| {
-                        this.include_hidden = *checked;
-                        this.schedule_preview(cx);
-                    })),
+                    .child(div().size_2().rounded_full().bg(dot))
+                    .child(job),
             );
 
-        let actions = h_flex()
-            .gap_2()
-            .flex_wrap()
-            .child(
-                Button::new("save")
-                    .primary()
+        let status = match &self.status {
+            Some(s) => h_flex()
+                .gap_2()
+                .min_w_0()
+                .text_sm()
+                .text_color(if s.error {
+                    theme.danger
+                } else {
+                    theme.muted_foreground
+                })
+                .child(
+                    Icon::new(if s.error {
+                        IconName::CircleAlert
+                    } else {
+                        IconName::CircleCheck
+                    })
                     .small()
-                    .label("Save & sync")
-                    .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
-            )
+                    .text_color(if s.error {
+                        theme.danger
+                    } else {
+                        theme.success
+                    }),
+                )
+                .child(div().truncate().child(s.text.clone())),
+            None => h_flex()
+                .text_sm()
+                .text_color(theme.muted_foreground)
+                .child("Changes show in the preview. Save to apply them."),
+        };
+
+        let footer = h_flex()
+            .justify_between()
+            .gap_4()
+            .px_4()
+            .py_3()
+            .border_t_1()
+            .border_color(theme.border)
+            .child(div().flex_1().min_w_0().child(status))
             .child(
-                Button::new("sync")
-                    .small()
-                    .label("Sync now")
-                    .on_click(cx.listener(|this, _, _, cx| this.run_sync(cx))),
-            )
-            .child(
-                Button::new("job")
-                    .small()
-                    .when(self.installed, |b| b.danger())
-                    .label(if self.installed { "Remove background job" } else { "Install background job" })
-                    .on_click(cx.listener(|this, _, _, cx| this.toggle_job(cx))),
-            )
-            .child(
-                Button::new("open")
-                    .small()
-                    .ghost()
-                    .label("Open folder")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        let path = this.config(cx).target_path();
-                        if path.is_dir() {
-                            cx.open_with_system(&path);
-                        } else {
-                            this.set_status("Target folder doesn't exist yet; sync first", true, cx);
-                        }
-                    })),
+                h_flex()
+                    .gap_2()
+                    .flex_none()
+                    .child(
+                        Button::new("open")
+                            .small()
+                            .ghost()
+                            .icon(IconName::ExternalLink)
+                            .label("Open folder")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let path = this.config(cx).target_path();
+                                if path.is_dir() {
+                                    cx.open_with_system(&path);
+                                } else {
+                                    this.set_status(
+                                        "The folder doesn't exist yet. Sync first.",
+                                        true,
+                                        cx,
+                                    );
+                                }
+                            })),
+                    )
+                    .child(
+                        Button::new("job")
+                            .small()
+                            .outline()
+                            .label(if self.installed {
+                                "Stop background job"
+                            } else {
+                                "Start background job"
+                            })
+                            .on_click(cx.listener(|this, _, _, cx| this.toggle_job(cx))),
+                    )
+                    .child(
+                        Button::new("sync")
+                            .small()
+                            .outline()
+                            .icon(IconName::RefreshCw)
+                            .label("Sync now")
+                            .loading(self.syncing)
+                            .on_click(cx.listener(|this, _, _, cx| this.run_sync(cx))),
+                    )
+                    .child(
+                        Button::new("save")
+                            .small()
+                            .primary()
+                            .label("Save")
+                            .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
+                    ),
             );
 
         v_flex()
             .size_full()
-            .p_4()
-            .gap_3()
             .bg(theme.background)
             .text_color(theme.foreground)
+            .child(header)
             .child(
                 h_flex()
                     .flex_1()
                     .min_h_0()
-                    .gap_4()
                     .items_start()
                     .child(
                         div()
                             .id("settings")
+                            .w(px(420.))
+                            .flex_none()
                             .h_full()
                             .overflow_y_scroll()
-                            .child(settings),
+                            .child(self.render_settings(cx)),
                     )
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .h_full()
-                            .gap_2()
-                            .child(field("Preview", cx).child(
-                                div().text_xs().text_color(theme.muted_foreground).child(format!("{count} files")),
-                            ))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_h_0()
-                                    .border_1()
-                                    .border_color(theme.border)
-                                    .rounded_md()
-                                    .p_2()
-                                    .overflow_y_scrollbar()
-                                    .child(preview),
-                            ),
-                    ),
+                    .child(self.render_preview(cx)),
             )
-            .child(actions)
-            .children(status)
+            .child(footer)
     }
 }
 
@@ -463,7 +729,7 @@ pub fn run() {
         .with_assets(gpui_kit::assets::Assets)
         .run(|cx| {
             gpui_kit::init(cx);
-            let bounds = Bounds::centered(None, size(px(960.), px(720.)), cx);
+            let bounds = Bounds::centered(None, size(px(WIDTH), px(HEIGHT)), cx);
             gpui_kit::open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
