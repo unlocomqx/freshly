@@ -30,11 +30,13 @@ fn ui_state_path() -> std::path::PathBuf {
 }
 
 fn load_collapsed() -> [bool; 4] {
-    let state: UiState = std::fs::read_to_string(ui_state_path())
+    let state: Option<UiState> = std::fs::read_to_string(ui_state_path())
         .ok()
-        .and_then(|t| toml::from_str(&t).ok())
-        .unwrap_or_default();
-    SECTIONS.map(|name| state.collapsed.iter().any(|c| c == name))
+        .and_then(|t| toml::from_str(&t).ok());
+    match state {
+        Some(state) => SECTIONS.map(|name| state.collapsed.iter().any(|c| c == name)),
+        None => SECTIONS.map(|name| name != "Folders"),
+    }
 }
 
 fn save_collapsed(collapsed: &[bool; 4]) {
@@ -710,10 +712,9 @@ impl Render for Freshly {
                     }),
                 )
                 .child(div().truncate().child(s.text.clone())),
-            None => h_flex()
-                .text_sm()
-                .text_color(theme.muted_foreground)
-                .child("Changes show in the preview. Save to apply them."),
+            None => h_flex().text_sm().text_color(theme.muted_foreground).child(
+                "Preview updates as you type. Your folder changes only when you click Save.",
+            ),
         };
 
         let footer = h_flex()
