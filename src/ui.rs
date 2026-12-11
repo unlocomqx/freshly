@@ -686,14 +686,6 @@ impl Freshly {
                             .text_xs()
                             .text_color(theme.muted_foreground)
                             .child(format!("{count} files")),
-                    )
-                    .child(
-                        Button::new("open-preview")
-                            .xsmall()
-                            .ghost()
-                            .icon(IconName::FolderOpen)
-                            .label("Open in Finder")
-                            .on_click(cx.listener(|this, _, _, cx| this.open_target(cx))),
                     ),
             )
             .child(
