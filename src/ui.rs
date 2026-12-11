@@ -308,6 +308,27 @@ impl Freshly {
         }
     }
 
+    fn choose_target(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let rx = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some("Choose".into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = rx.await else {
+                return;
+            };
+            let Some(path) = paths.first() else { return };
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.target
+                    .update(cx, |s, cx| s.set_value(tilde(path), window, cx));
+                this.schedule_preview(cx);
+            });
+        })
+        .detach();
+    }
+
     fn add_folders(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let rx = cx.prompt_for_paths(PathPromptOptions {
             files: false,
@@ -439,13 +460,25 @@ impl Freshly {
                         .child(
                             field("Link files into", cx).child(
                                 Input::new(&self.target).small().suffix(
-                                    Button::new("open-target")
-                                        .xsmall()
-                                        .ghost()
-                                        .icon(IconName::FolderOpen)
-                                        .tooltip("Open in Finder")
-                                        .on_click(
-                                            cx.listener(|this, _, _, cx| this.open_target(cx)),
+                                    h_flex()
+                                        .child(
+                                            Button::new("choose-target")
+                                                .xsmall()
+                                                .ghost()
+                                                .label("Choose…")
+                                                .on_click(cx.listener(|this, _, window, cx| {
+                                                    this.choose_target(window, cx)
+                                                })),
+                                        )
+                                        .child(
+                                            Button::new("open-target")
+                                                .xsmall()
+                                                .ghost()
+                                                .icon(IconName::FolderOpen)
+                                                .tooltip("Open in Finder")
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.open_target(cx)
+                                                })),
                                         ),
                                 ),
                             ),
