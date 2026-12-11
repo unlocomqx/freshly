@@ -124,12 +124,7 @@ impl Freshly {
         };
 
         let target = input(cfg.target.clone(), window, cx);
-        let sources = area(
-            lines(&cfg.sources),
-            "~/Downloads\n~/code/*/exports",
-            window,
-            cx,
-        );
+        let sources = area(lines(&cfg.sources), "~/Downloads\n~/Documents", window, cx);
         let include = area(lines(&cfg.include), "Empty = everything\n*.pdf", window, cx);
         let exclude = area(lines(&cfg.exclude), "**/node_modules/**\n*.tmp", window, cx);
         let max_files = input(cfg.max_files.to_string(), window, cx);
@@ -399,6 +394,8 @@ impl Freshly {
             SortBy::Modified => 0,
             SortBy::Created => 1,
         };
+        let cfg = self.config(cx);
+        let missing = cfg.missing_sources();
         let refresh_ix = match self.refresh {
             Refresh::Interval => 0,
             Refresh::Watch => 1,
@@ -418,10 +415,7 @@ impl Freshly {
                                 .child(
                                     h_flex()
                                         .justify_between()
-                                        .child(hint(
-                                            "One per line. Globs like ~/code/*/exports work.",
-                                            cx,
-                                        ))
+                                        .child(hint("One per line.", cx))
                                         .child(
                                             Button::new("add-folder")
                                                 .xsmall()
@@ -432,7 +426,15 @@ impl Freshly {
                                                     this.add_folders(window, cx)
                                                 })),
                                         ),
-                                ),
+                                )
+                                .when(!missing.is_empty(), |f| {
+                                    f.child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(cx.theme().danger)
+                                            .child(format!("Not a folder: {}", missing.join(", "))),
+                                    )
+                                }),
                         ),
                     cx,
                 ),

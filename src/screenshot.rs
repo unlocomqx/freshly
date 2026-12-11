@@ -95,7 +95,7 @@ pub fn run(dir: &Path) -> anyhow::Result<()> {
         sources: vec![
             "~/Downloads".into(),
             "~/Documents".into(),
-            "~/code/*/exports".into(),
+            "~/code/shop/exports".into(),
         ],
         ..Config::default()
     }

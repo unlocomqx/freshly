@@ -319,12 +319,12 @@ mod tests {
     }
 
     #[test]
-    fn path_patterns_and_globbed_sources() {
+    fn path_patterns() {
         let tmp = TempDir::new().unwrap();
         touch(tmp.path(), "code/p1/exports/a.csv", 10);
         touch(tmp.path(), "code/p2/exports/b.csv", 20);
         touch(tmp.path(), "code/p2/src/c.rs", 5);
-        let mut c = cfg(&tmp, &["code/*"]);
+        let mut c = cfg(&tmp, &["code"]);
         c.include = vec![format!("{}/code/*/exports/**", tmp.path().display())];
         assert_eq!(names(&preview(&c).unwrap()), ["a.csv", "b.csv"]);
     }

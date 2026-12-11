@@ -105,7 +105,14 @@ impl Config {
         expand(&self.target)
     }
 
-    /// Source entries expanded (`~` and globs) into existing directories.
+    pub fn missing_sources(&self) -> Vec<&str> {
+        self.sources
+            .iter()
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty() && !expand(s).is_dir())
+            .collect()
+    }
+
     pub fn source_dirs(&self) -> Vec<PathBuf> {
         let mut out = Vec::new();
         for s in self
@@ -115,17 +122,28 @@ impl Config {
             .filter(|s| !s.is_empty())
         {
             let path = expand(s);
-            let text = path.to_string_lossy();
-            if text.contains(['*', '?', '[']) {
-                if let Ok(paths) = glob::glob(&text) {
-                    out.extend(paths.flatten().filter(|p| p.is_dir()));
-                }
-            } else if path.is_dir() {
+            if path.is_dir() {
                 out.push(path);
             }
         }
         out.sort();
         out.dedup();
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_sources_lists_non_folders() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let dir = tmp.path().to_string_lossy().into_owned();
+        let cfg = Config {
+            sources: vec![dir, "  ".into(), "/nope/*/x".into()],
+            ..Config::default()
+        };
+        assert_eq!(cfg.missing_sources(), ["/nope/*/x"]);
     }
 }
