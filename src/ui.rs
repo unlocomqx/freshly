@@ -268,6 +268,15 @@ impl Freshly {
         .detach();
     }
 
+    fn open_target(&mut self, cx: &mut Context<Self>) {
+        let path = self.config(cx).target_path();
+        if path.is_dir() {
+            cx.open_with_system(&path);
+        } else {
+            self.set_status("The folder doesn't exist yet. Sync first.", true, cx);
+        }
+    }
+
     fn save(&mut self, cx: &mut Context<Self>) {
         let cfg = self.config(cx);
         self.prepare_target(&cfg, cx);
@@ -427,7 +436,20 @@ impl Freshly {
                     0,
                     IconName::FolderOpen,
                     v_flex()
-                        .child(field("Link files into", cx).child(Input::new(&self.target).small()))
+                        .child(
+                            field("Link files into", cx).child(
+                                Input::new(&self.target).small().suffix(
+                                    Button::new("open-target")
+                                        .xsmall()
+                                        .ghost()
+                                        .icon(IconName::FolderOpen)
+                                        .tooltip("Open in Finder")
+                                        .on_click(
+                                            cx.listener(|this, _, _, cx| this.open_target(cx)),
+                                        ),
+                                ),
+                            ),
+                        )
                         .child(
                             field("Watch these folders", cx)
                                 .child(Textarea::new(&self.sources))
@@ -664,6 +686,14 @@ impl Freshly {
                             .text_xs()
                             .text_color(theme.muted_foreground)
                             .child(format!("{count} files")),
+                    )
+                    .child(
+                        Button::new("open-preview")
+                            .xsmall()
+                            .ghost()
+                            .icon(IconName::FolderOpen)
+                            .label("Open in Finder")
+                            .on_click(cx.listener(|this, _, _, cx| this.open_target(cx))),
                     ),
             )
             .child(
@@ -770,18 +800,7 @@ impl Render for Freshly {
                             .ghost()
                             .icon(IconName::ExternalLink)
                             .label("Open folder")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                let path = this.config(cx).target_path();
-                                if path.is_dir() {
-                                    cx.open_with_system(&path);
-                                } else {
-                                    this.set_status(
-                                        "The folder doesn't exist yet. Sync first.",
-                                        true,
-                                        cx,
-                                    );
-                                }
-                            })),
+                            .on_click(cx.listener(|this, _, _, cx| this.open_target(cx))),
                     )
                     .child(
                         Button::new("job")
